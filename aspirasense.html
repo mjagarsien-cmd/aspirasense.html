@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>AspiraSense - Sistema Completo</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        :root { --turquesa-muy-claro: #E0F7FA; --turquesa-medio: #26C6DA; --turquesa-oscuro: #00838F; }
+        body { font-family: 'Segoe UI', sans-serif; background-color: var(--turquesa-muy-claro); padding: 20px; color: #2C3E50; }
+        .container { max-width: 1000px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        header { grid-column: 1 / -1; text-align: center; background: var(--turquesa-oscuro); color: white; padding: 20px; border-radius: 15px; }
+        .card { background: white; padding: 20px; border-radius: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); border-top: 5px solid var(--turquesa-medio); }
+        .btn-ia { background: var(--turquesa-oscuro); color: white; border: none; padding: 10px; width: 100%; border-radius: 5px; cursor: pointer; }
+        .tecla { background: #eee; border: 1px solid #ccc; padding: 2px 6px; border-radius: 4px; font-family: monospace; font-weight: bold; }
+        .metrica-valor { font-size: 2em; font-weight: bold; color: var(--turquesa-oscuro); }
+        #map { height: 250px; width: 100%; border-radius: 10px; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+            <h1>AspiraSense</h1>
+            <p>Monitoreo integral y preventivo para tu salud respiratoria</p>
+        </header>
+
+    <div class="card">
+        <h2>🤖 Asistente IA</h2>
+        <p id="mensaje-ia">Presiona para evaluar riesgo.</p>
+        <button class="btn-ia" onclick="analizarRiesgo()">Evaluar Riesgo</button>
+    </div>
+
+    <div class="card">
+        <h2>🫁 Registro de Inhalación</h2>
+        <div>Uso hoy: <span id="contador-uso" class="metrica-valor">0</span></div>
+        <div>Técnica: <span id="estado-tecnica">Presiona teclas</span></div>
+        <p><small>Teclas: <span class="tecla">U</span>=Uso, <span class="tecla">B</span>=Bien, <span class="tecla">M</span>=Mal</small></p>
+    </div>
+
+    <div class="card" style="grid-column: 1 / -1;">
+        <h2>🗺️ Calidad del Aire (Chile)</h2>
+        <div id="map"></div>
+        <p id="datos-aire">Cargando datos del sensor...</p>
+    </div>
+
+    <div class="card" style="grid-column: 1 / -1;">
+        <h2>🧊 Prototipo del Dispositivo</h2>
+        <p style="text-align: center; font-size: 0.9em; color: gray; margin-bottom: 15px;">Pasa el cursor sobre la imagen para explorar el diseño interactivo.</p>
+        <div id="contenedor-3d" style="background: #e0f7fa; min-height: 350px; display: flex; align-items: center; justify-content: center; border-radius: 10px; perspective: 1000px; overflow: visible;">
+            <img id="imagen-3d" src="inhalador.png" alt="Diseño del Inhalador AspiraSense" style="max-height: 300px; transform-style: preserve-3d; filter: drop-shadow(0px 15px 25px rgba(0,131,143,0.3)); cursor: crosshair;">
+        </div>
+    </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    // 1. Lógica del Teclado
+    let contador = 0;
+    document.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === 'u') { contador++; document.getElementById('contador-uso').innerText = contador; }
+        if (k === 'b') { document.getElementById('estado-tecnica').innerHTML = '<b style="color:green">✅ Correcta</b>'; }
+        if (k === 'm') { document.getElementById('estado-tecnica').innerHTML = '<b style="color:red">❌ Incorrecta</b>'; }
+    });
+
+    // 2. IA Predictiva
+    function analizarRiesgo() {
+        const msgs = ["Bajo riesgo detectado en tu zona.", "Precaución: alta concentración de partículas.", "Evita ejercicio intenso hoy."];
+        document.getElementById('mensaje-ia').innerText = msgs[Math.floor(Math.random() * msgs.length)];
+    }
+
+    // 3. Mapa Interactivo y API
+    const map = L.map('map').setView([-33.4489, -70.6693], 10); 
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+
+    async function cargarMapaSantiago() {
+        const apiKey = 'dfa6b2ad-2eeb-4a15-825b-7a237d20fae1'; 
+        const textoDatos = document.getElementById('datos-aire');
+        textoDatos.innerText = "Cargando sensores de la Región Metropolitana...";
+
+        const comunas = [
+            { nombre: 'Santiago Centro', lat: -33.4489, lon: -70.6693 },
+            { nombre: 'Quilicura (Norte)', lat: -33.3667, lon: -70.7333 },
+            { nombre: 'Puente Alto (Sur)', lat: -33.6117, lon: -70.5758 },
+            { nombre: 'Maipú (Poniente)', lat: -33.5167, lon: -70.7667 },
+            { nombre: 'Lo Barnechea (Oriente)', lat: -33.3496, lon: -70.5133 }
+        ];
+
+        let cargados = 0;
+
+        for (const comuna of comunas) {
+            try {
+                const url = `https://api.airvisual.com/v2/nearest_city?lat=${comuna.lat}&lon=${comuna.lon}&key=${apiKey}`;
+                const res = await fetch(url);
+                const data = await res.json();
+                
+                const aqi = data.data.current.pollution.aqius;
+
+                let estado = "";
+                let color = "";
+                if (aqi <= 50) { estado = "Bueno"; color = "#2E7D32"; } 
+                else if (aqi <= 100) { estado = "Intermedio"; color = "#F9A825"; } 
+                else { estado = "Malo"; color = "#C62828"; } 
+
+                L.circle([comuna.lat, comuna.lon], {
+                    color: color,
+                    fillColor: color,
+                    fillOpacity: 0.4,
+                    radius: 4000 
+                }).addTo(map).bindPopup(`<b>${comuna.nombre}</b><br>Calidad: ${estado} (${aqi} AQI)`);
+
+                cargados++;
+            } catch (err) {
+                console.error(`Error cargando ${comuna.nombre}:`, err);
+            }
+        }
+
+        if (cargados > 0) {
+            textoDatos.innerHTML = `Sensores actualizados: <b>${cargados}/5</b> zonas mapeadas correctamente.`;
+        } else {
+            textoDatos.innerText = "Error al cargar los datos. Verifica tu clave API o el límite de peticiones.";
+        }
+    }
+
+    cargarMapaSantiago();
+
+    // 4. LÓGICA NUEVA: Efecto interactivo pseudo-3D para la imagen
+    const contenedor3D = document.getElementById('contenedor-3d');
+    const imagen3D = document.getElementById('imagen-3d');
+
+    contenedor3D.addEventListener('mousemove', (e) => {
+        // Obtenemos la posición del cursor dentro de la caja
+        const rect = contenedor3D.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        
+        // Calculamos el centro de la caja
+        const centroX = rect.width / 2;
+        const centroY = rect.height / 2;
+        
+        // Calculamos el ángulo de rotación (máximo 20 grados)
+        const rotacionX = ((y - centroY) / centroY) * -20; 
+        const rotacionY = ((x - centroX) / centroX) * 20;
+
+        // Aplicamos la rotación y un pequeño aumento (escala)
+        imagen3D.style.transform = `rotateX(${rotacionX}deg) rotateY(${rotacionY}deg) scale(1.05)`;
+    });
+
+    contenedor3D.addEventListener('mouseleave', () => {
+        // Al sacar el cursor, la imagen vuelve a su posición original suavemente
+        imagen3D.style.transform = `rotateX(0deg) rotateY(0deg) scale(1)`;
+        imagen3D.style.transition = `transform 0.5s ease`; 
+    });
+
+    contenedor3D.addEventListener('mouseenter', () => {
+        // Transición rápida mientras se mueve dentro
+        imagen3D.style.transition = `transform 0.1s ease-out`; 
+    });
+</script>
+
+</body>
+</html>
